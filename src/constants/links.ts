@@ -1,46 +1,53 @@
-import { ClockIcon, MessageSquare, BarChart2, FileTextIcon, UserPlusIcon, CreditCardIcon, SettingsIcon, LogOut, Headphones, ChartPieIcon, LucideIcon, MessagesSquareIcon, NewspaperIcon, MegaphoneIcon, LineChartIcon, MessageSquareTextIcon, UsersIcon } from 'lucide-react';
+import { LayoutDashboardIcon, FolderKanbanIcon, FileTextIcon, ListChecksIcon, FilesIcon, UsersIcon, HandshakeIcon, SettingsIcon, LucideIcon } from 'lucide-react';
 
 type Link = {
     href: string;
     label: string;
     icon: LucideIcon;
+    badge?: string;
 }
 
 export const SIDEBAR_LINKS: Link[] = [
     {
-        href: "/dashboard",
-        label: "Dashboard",
-        icon: ChartPieIcon,
+        href: "/app",
+        label: "Tableau de bord",
+        icon: LayoutDashboardIcon,
     },
     {
-        href: "/dashboard/campaigns",
-        label: "Campaigns",
-        icon: MegaphoneIcon
+        href: "/app/projects",
+        label: "Projets",
+        icon: FolderKanbanIcon,
     },
     {
-        href: "/dashboard/analytics",
-        label: "Analytics",
-        icon: LineChartIcon
+        href: "/app/plans",
+        label: "Plans",
+        icon: FileTextIcon,
+        badge: "BETA",
     },
     {
-        href: "/dashboard/posts",
-        label: "Posts",
-        icon: MessageSquareTextIcon
+        href: "/app/tasks",
+        label: "Tâches",
+        icon: ListChecksIcon,
     },
     {
-        href: "/dashboard/engagement",
-        label: "Engagement",
-        icon: UsersIcon
+        href: "/app/documents",
+        label: "Documents",
+        icon: FilesIcon,
     },
     {
-        href: "/dashboard/billing",
-        label: "Billing",
-        icon: CreditCardIcon
+        href: "/app/team",
+        label: "Équipe",
+        icon: UsersIcon,
     },
     {
-        href: "/dashboard/settings",
-        label: "Settings",
-        icon: SettingsIcon
+        href: "/app/partners",
+        label: "Partenaires",
+        icon: HandshakeIcon,
+    },
+    {
+        href: "/app/settings",
+        label: "Paramètres",
+        icon: SettingsIcon,
     },
 ];
 

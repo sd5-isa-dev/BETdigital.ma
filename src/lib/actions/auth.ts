@@ -1,0 +1,91 @@
+"use server";
+
+import { redirect } from "next/navigation";
+import { createClient } from "@/lib/supabase/server";
+
+export interface ActionResult {
+  error?: string;
+}
+
+export async function signInAction(
+  values: { email: string; password: string },
+  redirectTo?: string
+): Promise<ActionResult> {
+  const supabase = createClient();
+
+  const { error } = await supabase.auth.signInWithPassword({
+    email: values.email,
+    password: values.password,
+  });
+
+  if (error) {
+    return { error: error.message === "Invalid login credentials" ? "Email ou mot de passe incorrect." : error.message };
+  }
+
+  redirect(redirectTo && redirectTo.startsWith("/") ? redirectTo : "/app");
+}
+
+export async function signUpAction(values: {
+  email: string;
+  password: string;
+  fullName: string;
+  companyName: string;
+  jobTitle?: string;
+}): Promise<ActionResult> {
+  const supabase = createClient();
+
+  const { data, error } = await supabase.auth.signUp({
+    email: values.email,
+    password: values.password,
+    options: {
+      data: { full_name: values.fullName },
+      emailRedirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/auth/callback`,
+    },
+  });
+
+  if (error) {
+    return { error: error.message };
+  }
+
+  // If email confirmation is required, there's no session yet — nothing more
+  // we can do server-side until the user clicks the confirmation link.
+  if (!data.session) {
+    return {};
+  }
+
+  // Join any workspace(s) they were invited to; otherwise stand up a new one.
+  await supabase.rpc("accept_pending_invitations");
+
+  const { data: existingMembership } = await supabase
+    .from("workspace_members")
+    .select("id")
+    .eq("user_id", data.user!.id)
+    .maybeSingle();
+
+  if (!existingMembership) {
+    await supabase.rpc("create_workspace_with_owner", {
+      _name: values.companyName,
+      _job_title: values.jobTitle ?? null,
+      _department: null,
+    });
+  }
+
+  redirect("/app");
+}
+
+export async function signOutAction(): Promise<void> {
+  const supabase = createClient();
+  await supabase.auth.signOut();
+  redirect("/auth/signin");
+}
+
+export async function requestPasswordResetAction(email: string): Promise<ActionResult> {
+  const supabase = createClient();
+
+  const { error } = await supabase.auth.resetPasswordForEmail(email, {
+    redirectTo: `${process.env.NEXT_PUBLIC_SITE_URL ?? ""}/auth/callback?next=/auth/update-password`,
+  });
+
+  if (error) return { error: error.message };
+  return {};
+}

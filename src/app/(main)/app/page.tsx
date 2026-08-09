@@ -1,205 +1,104 @@
-"use client"
+import { BriefcaseIcon, CheckSquareIcon, FileIcon, UsersIcon } from "lucide-react";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { StatCard } from "@/components/dashboard/stat-card";
+import { ActivityFeed } from "@/components/dashboard/activity-feed";
+import { ProjectProgressList } from "@/components/dashboard/progress-list";
+import { UpcomingTasksList } from "@/components/dashboard/upcoming-list";
+import { StorageDonut } from "@/components/dashboard/storage-donut";
+import { requireWorkspaceContext } from "@/lib/workspace";
+import { getDashboardStats, getProjectProgress, getUpcomingTasks } from "@/lib/data/dashboard";
+import { getRecentActivity } from "@/lib/data/activity";
+import { getStorageUsage } from "@/lib/data/storage";
+import { createClient } from "@/lib/supabase/server";
 
-import React from 'react'
-import { ArrowDownIcon, MessageSquareIcon } from "lucide-react";
-import { ArrowUpIcon, BarChart3Icon, Share2Icon } from "lucide-react";
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { UsersIcon } from "lucide-react";
-// import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
-import { Area, AreaChart, CartesianGrid, XAxis } from "recharts"
-import { ANALYTICS_DATA, RECENT_SALES } from "@/constants/dashboard";
+export default async function DashboardPage() {
+  const { workspace, member } = await requireWorkspaceContext();
+  const supabase = createClient();
 
-import {
-    ChartConfig,
-    ChartContainer,
-    ChartTooltip,
-    ChartTooltipContent,
-} from "@/components/ui/chart"
-import { Container } from "@/components";
+  const [stats, projects, upcomingTasks, activity, storageUsage, { data: profile }] = await Promise.all([
+    getDashboardStats(workspace.id),
+    getProjectProgress(workspace.id),
+    getUpcomingTasks(workspace.id),
+    getRecentActivity(workspace.id),
+    getStorageUsage(workspace.id),
+    supabase.from("profiles").select("full_name").eq("id", member.user_id).single(),
+  ]);
 
-const chartConfig = {
-    reach: {
-        label: "Total Reach",
-        color: "hsl(var(--chart-1))",
-    },
-    engagement: {
-        label: "Engagement",
-        color: "hsl(var(--chart-2))",
-    },
-} satisfies ChartConfig
+  const firstName = profile?.full_name?.split(" ")[0] ?? "";
 
-const Page = () => {
-    return (
-        <div className="p-4 w-full">
-            <div className="flex flex-col w-full">
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Bonjour {firstName} 👋</h1>
+        <p className="mt-1 text-muted-foreground">Voici ce qui se passe sur vos projets aujourd&apos;hui.</p>
+      </div>
 
-                {/* Dashboard Cards */}
-                <div className="mt-4 grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-                    <Container>
-                        <Card>
-                            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                <CardTitle className="text-sm font-medium">Total Reach</CardTitle>
-                                <UsersIcon className="h-4 w-4 text-muted-foreground" />
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold">2.4M</div>
-                                <p className="text-xs text-muted-foreground">
-                                    +20.1% from last month
-                                    <ArrowUpIcon className="ml-1 h-4 w-4 text-green-500 inline" />
-                                </p>
-                            </CardContent>
-                        </Card>
-                    </Container>
-                    <Container delay={0.1}>
-                        <Card>
-                            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                <CardTitle className="text-sm font-medium">Engagement Rate</CardTitle>
-                                <Share2Icon className="h-4 w-4 text-muted-foreground" />
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold">4.3%</div>
-                                <p className="text-xs text-muted-foreground">
-                                    +1.2% from last month
-                                    <ArrowUpIcon className="ml-1 h-4 w-4 text-green-500 inline" />
-                                </p>
-                            </CardContent>
-                        </Card>
-                    </Container>
-                    <Container delay={0.2}>
-                        <Card>
-                            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                <CardTitle className="text-sm font-medium">Active Campaigns</CardTitle>
-                                <BarChart3Icon className="h-4 w-4 text-muted-foreground" />
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold">12</div>
-                                <p className="text-xs text-muted-foreground">
-                                    -2 from last month
-                                    <ArrowDownIcon className="ml-1 h-4 w-4 text-red-500 inline" />
-                                </p>
-                            </CardContent>
-                        </Card>
-                    </Container>
-                    <Container delay={0.3}>
-                        <Card>
-                            <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-                                <CardTitle className="text-sm font-medium">Total Posts</CardTitle>
-                                <MessageSquareIcon className="h-4 w-4 text-muted-foreground" />
-                            </CardHeader>
-                            <CardContent>
-                                <div className="text-2xl font-bold">842</div>
-                                <p className="text-xs text-muted-foreground">
-                                    +48 from last month
-                                    <ArrowUpIcon className="ml-1 h-4 w-4 text-green-500 inline" />
-                                </p>
-                            </CardContent>
-                        </Card>
-                    </Container>
-                </div>
+      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+        <StatCard
+          icon={BriefcaseIcon}
+          label="Projets actifs"
+          value={stats.activeProjects}
+          delta={stats.activeProjectsAddedThisMonth > 0 ? `+${stats.activeProjectsAddedThisMonth} ce mois-ci` : undefined}
+        />
+        <StatCard
+          icon={CheckSquareIcon}
+          label="Tâches en cours"
+          value={stats.tasksInProgress}
+          delta={stats.tasksAddedThisWeek > 0 ? `+${stats.tasksAddedThisWeek} depuis la semaine dernière` : undefined}
+        />
+        <StatCard
+          icon={FileIcon}
+          label="Documents"
+          value={stats.documentsTotal}
+          delta={stats.documentsAddedThisMonth > 0 ? `+${stats.documentsAddedThisMonth} ce mois-ci` : undefined}
+        />
+        <StatCard
+          icon={UsersIcon}
+          label="Membres de l'équipe"
+          value={stats.membersTotal}
+          delta={stats.membersAddedRecently > 0 ? `+${stats.membersAddedRecently} nouveau` : undefined}
+        />
+      </div>
 
-                <div className="grid grid-cols-1 lg:grid-cols-6 gap-6 mt-8">
-                    {/* Chart */}
-                    <Container delay={0.2} className="col-span-4">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>Performance Overview</CardTitle>
-                            </CardHeader>
-                            <CardContent className="py-2 w-full">
-                                <ChartContainer config={chartConfig}>
-                                    <AreaChart
-                                        accessibilityLayer
-                                        data={ANALYTICS_DATA}
-                                        margin={{
-                                            left: 12,
-                                            right: 12,
-                                        }}
-                                    >
-                                        <CartesianGrid vertical={false} />
-                                        <XAxis
-                                            dataKey="name"
-                                            tickLine={false}
-                                            axisLine={false}
-                                            tickMargin={8}
-                                            tickFormatter={(value) => value.slice(0, 3)}
-                                        />
-                                        <ChartTooltip cursor={false} content={<ChartTooltipContent />} />
-                                        <defs>
-                                            <linearGradient id="fillReach" x1="0" y1="0" x2="0" y2="1">
-                                                <stop
-                                                    offset="5%"
-                                                    stopColor="hsl(var(--chart-1))"
-                                                    stopOpacity={0.8}
-                                                />
-                                                <stop
-                                                    offset="95%"
-                                                    stopColor="hsl(var(--chart-1))"
-                                                    stopOpacity={0.1}
-                                                />
-                                            </linearGradient>
-                                            <linearGradient id="fillEngagement" x1="0" y1="0" x2="0" y2="1">
-                                                <stop
-                                                    offset="5%"
-                                                    stopColor="hsl(var(--chart-2))"
-                                                    stopOpacity={0.8}
-                                                />
-                                                <stop
-                                                    offset="95%"
-                                                    stopColor="hsl(var(--chart-2))"
-                                                    stopOpacity={0.1}
-                                                />
-                                            </linearGradient>
-                                        </defs>
-                                        <Area
-                                            dataKey="engagement"
-                                            type="natural"
-                                            fill="url(#fillEngagement)"
-                                            fillOpacity={0.4}
-                                            stroke="hsl(var(--chart-2))"
-                                            stackId="a"
-                                        />
-                                        <Area
-                                            dataKey="reach"
-                                            type="natural"
-                                            fill="url(#fillReach)"
-                                            fillOpacity={0.4}
-                                            stroke="hsl(var(--chart-1))"
-                                            stackId="a"
-                                        />
-                                    </AreaChart>
-                                </ChartContainer>
-                            </CardContent>
-                        </Card>
-                    </Container>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="text-base">Activité récente</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ActivityFeed entries={activity} />
+          </CardContent>
+        </Card>
 
-                    {/* Activities */}
-                    <Container delay={0.3} className="col-span-2">
-                        <Card>
-                            <CardHeader>
-                                <CardTitle>Recent Sales</CardTitle>
-                                <p className="text-sm text-muted-foreground">
-                                    You made 265 sales this month.
-                                </p>
-                            </CardHeader>
-                            <CardContent>
-                                <div className="space-y-8">
-                                    {RECENT_SALES.map((sale) => (
-                                        <div key={sale.email} className="flex items-center">
-                                            <div className="space-y-1">
-                                                <p className="text-sm font-medium leading-none">{sale.name}</p>
-                                                <p className="text-sm text-muted-foreground">{sale.email}</p>
-                                            </div>
-                                            <div className="ml-auto font-medium">{sale.amount}</div>
-                                        </div>
-                                    ))}
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </Container>
-                </div>
-            </div>
-        </div>
-    )
-};
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="text-base">Avancement des projets</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ProjectProgressList projects={projects} />
+          </CardContent>
+        </Card>
+      </div>
 
-export default Page
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Tâches à venir</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <UpcomingTasksList tasks={upcomingTasks} />
+          </CardContent>
+        </Card>
+
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Stockage du workspace</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <StorageDonut usage={storageUsage} limitGo={workspace.storage_limit_gb} />
+          </CardContent>
+        </Card>
+      </div>
+    </div>
+  );
+}

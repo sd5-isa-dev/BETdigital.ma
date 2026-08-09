@@ -1,23 +1,19 @@
 "use client";
 
 import React from "react"
-import { ClerkProvider } from "@clerk/nextjs"
-// import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 interface Props {
     children: React.ReactNode;
 }
 
-// const client = new QueryClient();
-
+/**
+ * Extension point for app-wide client providers (theming, query client, etc).
+ * Previously wrapped ClerkProvider — Supabase auth needs no provider here
+ * since session state is read via src/hooks/use-supabase-user.ts and the
+ * server-side workspace context in src/lib/workspace.ts.
+ */
 const Providers = ({ children }: Props) => {
-    return (
-        // <QueryClientProvider client={client}>
-        <ClerkProvider>
-            {children}
-        </ClerkProvider>
-        // </QueryClientProvider> 
-    );
+    return <>{children}</>;
 };
 
 export default Providers
