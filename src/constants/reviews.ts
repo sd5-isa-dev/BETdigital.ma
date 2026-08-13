@@ -61,10 +61,10 @@ export const REVIEWS: REVIEW[] = [
         img: "https://randomuser.me/api/portraits/men/85.jpg"
     },
     {
-        name: "Mohamed Amine SADDEN",
+        name: "Mohamed SADDEN",
         username: "Fondateur",
         review: "Digitaliser notre bureau d'études techniques nous a permis de traiter plus de dossiers sans augmenter nos effectifs.",
-        img: "/icons/ana.jpeg"
+        img: "/icons/ana.jpg"
     },
     {
         name: "Karim Bennani",

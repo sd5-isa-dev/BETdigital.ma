@@ -14,7 +14,7 @@ const Features = () => {
                 <div className="flex flex-col items-center text-center max-w-2xl mx-auto">
                     <SectionBadge title="Processus" />
                     <h2 className="text-2xl md:text-4xl lg:text-5xl font-heading font-medium !leading-snug mt-6">
-                        De votre dossier technique <br />à la validation, en 5 étapes
+                        De votre dossier technique <br />à la livraison, en 5 étapes
                     </h2>
                     <p className="text-base md:text-lg text-center text-accent-foreground/80 mt-6">
                         De la réception de votre dossier jusqu&apos;à la livraison finale, BET-digital encadre votre projet selon un processus rigoureux : analyse technique, chiffrage, suivi d'exécution et validation à chaque étape, assurés par une équipe d'ingénieurs qualifiés.
@@ -73,7 +73,7 @@ const Features = () => {
                                     <div className="bento-card w-full relative items-center justify-center">
                                         <div className="w-full absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2">
                                             <p className="text-base text-muted-foreground text-justify [mask-image:radial-gradient(50%_50%_at_50%_50%,#BAB3FF_0%,rgba(186,179,255,0)_90.69%)]">
-                                                We use AI to help you create content that resonates with your audience. Our tools are designed to optimize your content creation and engagement like never before. Transform your social media strategy with BET-digitalAI&apos;s cutting-edge features. Reach your audience with the right message at the right time. Create content faster and smarter with BET-digitalAI. Transform your social media strategy with BET-digitalAI&apos;s cutting-edge features. Create content faster and smarter with BET-digitalAI. Transform your social media strategy with BET-digitalAI&apos;s cutting-edge features. Create content faster and smarter with BET-digitalAI.
+                                                Nous utilisons des processus 100% digitalisés pour vous fournir des études techniques BTP d'une précision absolue. Nos méthodes sont conçues pour optimiser vos projets de construction et garantir une sous-traitance de confiance comme jamais auparavant. Transformez votre approche de l'ingénierie avec les solutions nouvelle génération de BETdigital.ma. Accompagnez vos maîtres d'ouvrage avec l'expertise technique exacte au bon moment. Réalisez vos études plus rapidement et plus intelligemment avec BETdigital.ma. Transformez votre approche de l'ingénierie avec les solutions nouvelle génération de BETdigital.ma. Réalisez vos études plus rapidement et plus intelligemment avec BETdigital.ma. Transformez votre approche de l'ingénierie avec les solutions nouvelle génération de BETdigital.ma. Réalisez vos études plus rapidement et plus intelligemment avec BETdigital.ma.
                                             </p>
                                         </div>
                                         <div className="w-full h-16 relative">
