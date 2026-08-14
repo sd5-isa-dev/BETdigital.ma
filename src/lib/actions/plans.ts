@@ -95,3 +95,13 @@ export async function deletePlanAction(planId: string, storagePathToRemove: stri
   revalidatePath("/app/plans");
   return {};
 }
+
+export async function togglePlanVisibilityAction(planId: string, visible: boolean): Promise<ActionResult> {
+  const supabase = createClient();
+  const { error } = await supabase.from("plans").update({ visible_to_client: visible }).eq("id", planId);
+
+  if (error) return { error: "Impossible de modifier la visibilité de ce plan." };
+
+  revalidatePath("/app/plans");
+  return {};
+}

@@ -39,7 +39,16 @@ export async function getProjects(
       projects.map((p) => p.id)
     );
 
+  const { data: clientLinks } = await supabase
+    .from("project_clients")
+    .select("project_id")
+    .in(
+      "project_id",
+      projects.map((p) => p.id)
+    );
+
   const statsById = new Map((stats ?? []).map((s: any) => [s.project_id, s]));
+  const clientSubmittedIds = new Set((clientLinks ?? []).map((l) => l.project_id));
 
   return {
     projects: projects.map((p) => ({
@@ -47,6 +56,7 @@ export async function getProjects(
       member_count: statsById.get(p.id)?.member_count ?? 0,
       task_count: statsById.get(p.id)?.task_count ?? 0,
       document_count: statsById.get(p.id)?.document_count ?? 0,
+      is_client_submitted: clientSubmittedIds.has(p.id),
     })),
     total: count ?? 0,
   };
@@ -55,9 +65,56 @@ export async function getProjects(
 export async function getProjectById(projectId: string): Promise<Project | null> {
   const supabase = createClient();
 
-  const { data, error } = await supabase.from("projects").select("*").eq("id", projectId).maybeSingle();
+  const { data, error } = await supabase
+    .from("projects")
+    .select(
+      `*, assigned_technician:workspace_members(id, job_title, profile:profiles(id, full_name, avatar_url, created_at))`
+    )
+    .eq("id", projectId)
+    .maybeSingle();
+
   if (error) throw new Error(`Impossible de charger le projet : ${error.message}`);
-  return data as Project | null;
+  if (!data) return null;
+
+  const row = data as any;
+  const project: Project = {
+    ...row,
+    assigned_technician: Array.isArray(row.assigned_technician) ? row.assigned_technician[0] ?? null : row.assigned_technician,
+  };
+
+  const { data: clientLink } = await supabase
+    .from("project_clients")
+    .select("client:profiles(id, full_name, avatar_url, created_at)")
+    .eq("project_id", projectId)
+    .maybeSingle();
+
+  if (clientLink) {
+    const client = Array.isArray((clientLink as any).client) ? (clientLink as any).client[0] : (clientLink as any).client;
+    project.owning_client = client ?? null;
+  }
+
+  return project;
+}
+
+/** Workspace members eligible to be assigned as a project's technician (any non-viewer role). */
+export async function getAssignableTechnicians(workspaceId: string): Promise<WorkspaceMember[]> {
+  const supabase = createClient();
+
+  const { data, error } = await supabase
+    .from("workspace_members")
+    .select(
+      `id, workspace_id, user_id, role, job_title, department, status, last_active_at, joined_at,
+       profile:profiles(id, full_name, avatar_url, created_at)`
+    )
+    .eq("workspace_id", workspaceId)
+    .neq("role", "viewer");
+
+  if (error) throw new Error(`Impossible de charger les techniciens : ${error.message}`);
+
+  return (data ?? []).map((row: any) => ({
+    ...row,
+    profile: Array.isArray(row.profile) ? row.profile[0] ?? null : row.profile,
+  })) as WorkspaceMember[];
 }
 
 export async function getProjectMembers(projectId: string): Promise<WorkspaceMember[]> {

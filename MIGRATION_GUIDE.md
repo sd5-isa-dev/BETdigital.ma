@@ -1,110 +1,138 @@
-# BETdigital — Supabase Dashboard Migration Guide
+# BETdigital — Supabase Dashboard + Client Portal Migration Guide
 
-This package contains a complete rewrite of your dashboard (`src/app/(main)/app`),
-moving it off Clerk + Prisma/MongoDB onto **Supabase** (Postgres + Auth + Storage),
-with full multi-tenant data isolation via Row Level Security.
+This package rewrites your dashboard (`src/app/(main)/app`) onto **Supabase**
+(Postgres + Auth + Storage + Realtime) with full multi-tenant data isolation, and
+adds a full **client portal**: your own customers get a separate login where they
+submit a project, track it through 5 phases, chat in real time with whichever
+technician you assign, and download files your team explicitly shares. As the
+workspace admin, you see every client, every project, and every conversation.
 
-Everything in this zip has already been:
-- **Type-checked** — `npx tsc --noEmit` passes with zero errors across the whole project.
-- **Build-tested** — `npx next build` completes successfully and generates all 16 routes.
-- **RLS-tested** — the SQL migrations were run against a real Postgres instance with a
-  simulated Supabase environment, exercising two separate tenant workspaces to confirm
-  data isolation, the invite→accept flow, viewer-role write restrictions, and the
-  activity-log triggers.
+Everything in this zip has been:
+- **Type-checked** — `npx tsc --noEmit` passes with zero errors.
+- **Build-tested** — `npx next build` completes successfully and generates all 21 routes.
+- **RLS-tested** — every migration was run against a real Postgres instance with
+  simulated tenants (two separate companies, two separate clients) to confirm data
+  isolation, the invite/accept flow, chat access rules, and upload permissions. Two
+  real bugs were caught and fixed this way before they reached you: a client
+  couldn't see their own uploaded file, and a chat-ordering issue in test data.
 
 ## 1. How to apply this
 
-All paths below are relative to your repo root (`BETdigital.ma/`). This zip mirrors
-that structure exactly — you can extract it directly over your project, or copy files
-one by one. **This replaces your existing `src/app/(main)/app` dashboard, your auth
-system, and your database layer.** Back up or commit your current state first.
+All paths are relative to your repo root (`BETdigital.ma/`). Extract this zip
+directly over your project — it only contains new and modified files, nothing else
+is touched.
 
-```
+```bash
 unzip betdigital-supabase-migration.zip -d /path/to/BETdigital.ma
 ```
 
-Then delete the two things this migration replaces, if they still exist:
-```
+Then remove what this replaces, if still present:
+```bash
 rm -rf prisma/
 rm -f src/lib/prisma.ts
-rm -f pnpm-lock.yaml   # package.json now uses npm; delete the old lockfile
+rm -f pnpm-lock.yaml
 ```
 
 ## 2. What changed, file by file
 
-### New — database (Supabase)
+### New — the client portal (`/client/*`)
+
 | File | Purpose |
 |---|---|
-| `supabase/migrations/0001_schema.sql` | All tables: workspaces, members, invitations, projects, tasks, documents, plans, partners, activity log. Run first. |
-| `supabase/migrations/0002_functions_and_rls.sql` | RLS policies, security-definer RPCs (`create_workspace_with_owner`, `invite_member`, `accept_pending_invitations`, `revoke_invitation`), activity-log triggers, storage bucket policies. Run second. |
-| `supabase/migrations/0003_views.sql` | `project_stats` reporting view. Run third. |
+| `supabase/migrations/0004_client_portal.sql` | Adds `phase`, `assigned_technician_id`, `client_notes` to `projects`; new tables `project_clients` (links a client account to their project) and `project_messages` (chat); `visible_to_client` flag on `documents`/`plans`. Run 4th. |
+| `supabase/migrations/0005_client_portal_rls.sql` | RLS so a client only ever sees their own project(s) and only files explicitly marked shareable; the `submit_project_request` RPC (how a client creates a project without being a workspace member); chat access rules (client + assigned technician + admin only); a policy letting a client attach their own files to their own project; Realtime enabled for the chat table. Run 5th. |
+| `src/app/client/page.tsx` | Public landing page — the 5-step process explainer from your image. |
+| `src/app/client/signup/`, `signin/` | Client-only auth. Deliberately separate from `/auth/signup` — a client never creates a company workspace. |
+| `src/app/client/dashboard/page.tsx` | A client's list of their own submitted projects, with phase progress. |
+| `src/app/client/projects/new/page.tsx` | The project-request form (name, company, cahier des charges). |
+| `src/app/client/projects/[projectId]/page.tsx` | Phase tracker, chat with the assigned technician, shared deliverables, and a dropzone to attach their own files. |
+| `src/components/client-portal/*` | Client-facing navbar, sign-in/up forms, upload dropzone, download button. |
+| `src/components/dashboard/chat-panel.tsx` | Realtime chat — shared between the client page above and the team's new "Discussion" tab. |
+| `src/components/dashboard/phase-tracker.tsx` | The 5-step visual tracker (Import → Devis → Production → Revue → Livraison). |
+| `src/components/dashboard/assign-technician-select.tsx` | **Admin-only** — pick which technician works a given client project. |
+| `src/components/dashboard/phase-select.tsx` | Team control to advance a project's client-facing phase. |
+| `src/components/dashboard/visibility-toggle.tsx` | Per-file eye icon — nothing is client-visible until a team member explicitly shares it. |
+| `src/constants/phases.ts` | Phase labels + a static VRD deliverables reference checklist (from your second image), shown to technicians as a production guide. |
+| `src/lib/data/client-portal.ts`, `messages.ts` | Read queries for the client side. |
+| `src/lib/actions/client-auth.ts`, `messages.ts`, `files.ts` | Client sign-up, sending chat messages, generating signed download URLs. |
+| `src/lib/workspace.ts` | Adds `requireClientUser()` — the client-side equivalent of the team's `requireWorkspaceContext()`. |
 
-### New — Supabase client/auth plumbing
-| File | Purpose |
-|---|---|
-| `src/lib/supabase/client.ts` | Browser Supabase client. |
-| `src/lib/supabase/server.ts` | Server Supabase client (Server Components / Actions). |
-| `src/lib/supabase/admin.ts` | Service-role client — server-only, used to send real invite emails. |
-| `src/lib/supabase/middleware.ts` | Session refresh + route protection logic. |
-| `src/middleware.ts` *(replaces Clerk's)* | Root middleware wiring the above in. |
-| `src/lib/workspace.ts` | Resolves the signed-in user's workspace + membership. |
-| `src/app/auth/callback/route.ts` *(replaces `callback/page.tsx`)* | Exchanges the Supabase auth code for a session; auto-joins invited workspaces or creates one. |
-| `src/app/onboarding/page.tsx` | Fallback screen if a user somehow has no workspace yet. |
-
-### New — data access & mutations
-| Folder | Purpose |
-|---|---|
-| `src/lib/data/*.ts` | Read queries per domain (dashboard, team, projects, tasks, documents, plans, partners, activity, storage). |
-| `src/lib/actions/*.ts` | Server Actions: auth, workspace settings, invite/manage members, create projects/tasks, upload documents/plans to Supabase Storage, star plans, manage partners. |
-| `src/types/index.ts` | Shared TypeScript types mirroring the schema. |
-| `src/lib/format.ts` | French date/size/number formatting helpers. |
-
-### New — UI (dashboard)
-`src/components/dashboard/*` — sidebar, navbar, stat cards, badges, file icons,
-pagination, storage donut chart, activity feed, all dialogs (invite member, new
-project, new task, upload, new partner), and the interactive row components
-(task status select, plan star toggle, member/document row menus).
-
-`src/app/(main)/app/*` — every page rewritten:
-`page.tsx` (dashboard home), `projects/page.tsx` + `projects/[projectId]/page.tsx`,
-`plans/page.tsx`, `tasks/page.tsx`, `documents/page.tsx`, `team/page.tsx`,
-`partners/page.tsx`, `settings/page.tsx`, and `layout.tsx` (now resolves the
-workspace server-side instead of just rendering static chrome).
-
-### Modified — Clerk removal
+### Modified for the client portal
 | File | Change |
 |---|---|
-| `package.json` | Removed `@clerk/nextjs`, `@prisma/client`, `prisma`; added `@supabase/ssr`, `@supabase/supabase-js`; bumped `next` to `14.2.35` (patches a known middleware security issue in 14.2.6). |
-| `.env.example` | Clerk/Mongo vars removed, Supabase vars added. |
-| `src/components/global/providers.tsx` | No longer wraps `ClerkProvider`. |
-| `src/components/marketing/navbar.tsx` | Uses `useSupabaseUser()` instead of Clerk's `useClerk()`. |
-| `src/components/auth/signin-form.tsx`, `signup-form.tsx` | Rewritten for Supabase email/password auth (+ optional Google OAuth button, off by default until you enable Google in Supabase Auth settings). |
-| `src/schema/signin-schema.ts`, `signup-schema.ts` | Sign-up now also collects full name + company name (used to create the workspace). |
-| `src/constants/links.ts` | Sidebar nav now points at the new BETdigital sections instead of the old marketing-dashboard placeholders. |
-| `src/hooks/index.ts` | Exports the new `useSupabaseUser` hook. |
+| `src/app/(main)/app/projects/[projectId]/page.tsx` | Adds a **Discussion** tab (chat), a **Client** card, an admin-only **Assigner un technicien** control, a phase tracker + selector, and eye-icon visibility toggles on every document/plan row. |
+| `src/app/(main)/app/projects/page.tsx` | Client-submitted projects now show their phase and an "Non assigné" flag when no technician is on them yet. |
+| `src/lib/data/projects.ts` | `getProjectById` now also returns the owning client + assigned technician; `getProjects` flags which rows are client-submitted. |
+| `src/lib/actions/projects.ts` | Adds `submitProjectRequestAction`, `assignTechnicianAction`, `updateProjectPhaseAction`. |
+| `src/lib/actions/documents.ts`, `plans.ts` | Adds visibility-toggle actions. |
+| `src/app/auth/callback/route.ts` | Skips auto-workspace-creation for the client-portal auth flow. |
+| `src/lib/supabase/middleware.ts`, `src/middleware.ts` | Protects `/client/dashboard` and `/client/projects/*`; redirects signed-in clients away from `/client/signin`/`signup`. |
+| `next.config.mjs` | Adds `experimental.serverActions.allowedOrigins` — needed if you develop inside Codespaces/Gitpod (their forwarded-URL proxy otherwise triggers "Invalid Server Actions request"). Add your own forwarded domain here if it changes. |
+| `scripts/seed.mjs` | Now also creates 2 demo client accounts, links one to a project, assigns a technician, and seeds a short chat thread. |
+
+**How a client's data stays isolated from other clients:** every RLS check is by
+*project*, not by workspace — `project_clients` links a client to only the specific
+project(s) they submitted, so client A can never see client B's project, files, or
+chat, even though both belong to the same BETdigital workspace under the hood.
+
+**One deliberate simplification:** a client's initial file upload happens as a
+second step (from their new project's page) rather than bundled into the same click
+as project creation — the project has to exist first before a file can attach to
+it. Small UX cost, avoids a messier chicken-and-egg upload flow.
+
+### New — database (internal dashboard)
+| File | Purpose |
+|---|---|
+| `supabase/migrations/0001_schema.sql` | Core tables: workspaces, members, invitations, projects, tasks, documents, plans, partners, activity log. Run 1st. |
+| `supabase/migrations/0002_functions_and_rls.sql` | RLS policies, security-definer RPCs (`create_workspace_with_owner`, `invite_member`, `accept_pending_invitations`, `revoke_invitation`), activity-log triggers, storage bucket policies. Run 2nd. |
+| `supabase/migrations/0003_views.sql` | `project_stats` reporting view. Run 3rd. |
+
+### New — Supabase client/auth plumbing
+`src/lib/supabase/{client,server,admin,middleware}.ts`, `src/middleware.ts`,
+`src/lib/workspace.ts`, `src/app/auth/callback/route.ts`, `src/app/onboarding/page.tsx`.
+
+### New — data access & mutations (internal dashboard)
+`src/lib/data/*.ts` (dashboard, team, projects, tasks, documents, plans, partners,
+activity, storage), `src/lib/actions/*.ts` (auth, workspace settings, members,
+projects, tasks, documents, plans, partners), `src/types/index.ts`, `src/lib/format.ts`.
+
+### New — UI (internal dashboard)
+`src/components/dashboard/*` — sidebar, navbar, stat cards, badges, file icons,
+pagination, storage donut, activity feed, all dialogs, interactive row components.
+`src/app/(main)/app/*` — every page: dashboard home, projects + detail, plans,
+tasks, documents, team, partners, settings.
+
+### Modified — Clerk removal
+`package.json` (Clerk/Prisma removed, Supabase added, Next.js bumped to `14.2.35`
+patching a known middleware security issue), `.env.example`,
+`src/components/global/providers.tsx`, `src/components/marketing/navbar.tsx`,
+`src/components/auth/signin-form.tsx`/`signup-form.tsx` (email/password + optional
+Google OAuth), `src/schema/signin-schema.ts`/`signup-schema.ts`,
+`src/constants/links.ts`, `src/hooks/index.ts`.
 
 ### Deleted
-`prisma/schema.prisma`, `src/lib/prisma.ts`, `src/app/auth/callback/page.tsx` (replaced
-by `route.ts`), `src/app/auth/signup/sso-callback/page.tsx` (Clerk-only), `pnpm-lock.yaml`,
-`src/constants/dashboard.ts` (old fake marketing-dashboard data).
+`prisma/schema.prisma`, `src/lib/prisma.ts`, `src/app/auth/callback/page.tsx`
+(replaced by `route.ts`), `src/app/auth/signup/sso-callback/page.tsx`,
+`pnpm-lock.yaml`, `src/constants/dashboard.ts`.
 
 ## 3. Set up Supabase
 
 1. Create a project at [supabase.com](https://supabase.com) if you haven't already.
-2. In **SQL Editor**, run the three files in `supabase/migrations/` **in order**
-   (0001 → 0002 → 0003). Each is idempotent-safe to inspect before running, but not
-   safe to re-run blindly on a project that already has this schema.
-3. In **Authentication → Providers**, email/password is on by default — nothing to do.
-   If you want the Google button in the sign-in form to work, enable the Google
-   provider there (no code changes needed either way).
-4. In **Authentication → Email Templates**, point the confirmation/invite/reset links
-   at your real domain once you deploy (they default to the Supabase project URL).
+2. In **SQL Editor**, run all five files in `supabase/migrations/` **in numeric
+   order** (0001 → 0005). Each is written to run cleanly once, in order, on a fresh
+   schema.
+3. Email/password auth is on by default — nothing to configure. To enable the
+   optional Google button on the sign-in form, turn on the Google provider under
+   **Authentication → Providers** (no code changes needed either way).
+4. Under **Authentication → Email Templates**, point links at your real domain once
+   deployed.
 5. Copy `.env.example` to `.env.local` and fill in:
    ```
-   NEXT_PUBLIC_SUPABASE_URL=          # Settings → API
-   NEXT_PUBLIC_SUPABASE_ANON_KEY=     # Settings → API
-   SUPABASE_SERVICE_ROLE_KEY=         # Settings → API — server-only, keep secret
-   NEXT_PUBLIC_SITE_URL=              # e.g. https://app.betdigital.ma
+   NEXT_PUBLIC_SUPABASE_URL=                  # Settings → API
+   NEXT_PUBLIC_SUPABASE_ANON_KEY=              # Settings → API
+   SUPABASE_SERVICE_ROLE_KEY=                  # Settings → API — server-only, keep secret
+   NEXT_PUBLIC_SITE_URL=                       # e.g. https://app.betdigital.ma
+   NEXT_PUBLIC_DEFAULT_WORKSPACE_SLUG=betdigital
    ```
 
 ## 4. Install and seed demo data
@@ -114,30 +142,11 @@ npm install
 npm run seed
 ```
 
-`scripts/seed.mjs` creates:
-- 8 team members (matching the people in your screenshots) + 1 pending invitation,
-  all under one shared demo password it prints at the end.
-- 5 projects (Construction Immeuble R+5, Villa Moderne, Bureau Administratif,
-  Infrastructure Routière, Hangar Industriel) with realistic progress/staffing.
-- 10 tasks, 10 documents, 8 plans, 4 partners.
-- The activity feed populates itself automatically via database triggers — you don't
-  seed it directly.
-
-It's safe to re-run: if a workspace named "betdigital" already exists, it exits
-without creating duplicates.
-
-**One honest note:** your mockup shows static numbers like "156 documents" and
-"128 plans" — that was AI-generated placeholder text in the design mock. The seed
-creates a smaller, real dataset, and every stat card on the live dashboard reads the
-actual count from the database. That's the correct way to build this — a stat card
-that doesn't match your real row count would be worse than one that's honest but
-smaller.
-
-Documents/plans from the seed script have no attached binary file (there was nothing
-real to upload) — their download buttons show a friendly "no file for this demo row"
-message. Anything you upload through the app itself (the "Ajouter un document" /
-"Ajouter un plan" dialogs) uploads a real file to Supabase Storage and downloads
-normally.
+Creates 8 team members, 1 pending invitation, 2 client-portal demo accounts, 5
+projects (one linked to a client with a technician assigned and a sample chat
+thread), 10 tasks, 10 documents, 8 plans, and 4 partners — all under one shared demo
+password printed at the end. Safe to re-run; it exits without duplicating if a
+workspace named "betdigital" already exists.
 
 ## 5. Run it
 
@@ -145,33 +154,38 @@ normally.
 npm run dev
 ```
 
-Sign in with any seeded email (e.g. `yassine@betdigital.ma`) and the password printed
-by the seed script, or go to `/auth/signup` to create a fresh workspace from scratch.
+- **Team:** sign in at `/auth/signin` with e.g. `yassine@betdigital.ma`.
+- **Client:** sign in at `/client/signin` with e.g. `client.alomrane@example.com` —
+  you'll land on a project already in the "Production" phase with an assigned
+  technician and an active chat thread.
+
+If you're developing inside GitHub Codespaces or Gitpod and see "Invalid Server
+Actions request," add your forwarded domain to the `allowedOrigins` array in
+`next.config.mjs`.
 
 ## 6. Multi-tenant data isolation, in plain terms
 
-Every business table (`projects`, `tasks`, `documents`, `plans`, `partners`,
-`workspace_members`, `activity_log`, …) carries a `workspace_id`. Row Level Security
-policies — enforced by Postgres itself, not application code — ensure a signed-in user
-can only ever `SELECT`/`INSERT`/`UPDATE`/`DELETE` rows belonging to a workspace they're
-a member of. This means:
+Every business table carries a `workspace_id`, and client-facing tables
+(`project_clients`, `project_messages`) additionally scope by `project_id`. Row
+Level Security — enforced by Postgres itself, not application code — means:
 
-- Every client's data lives in the same database, physically isolated by policy, not
-  by convention. Even a bug in application code can't leak one company's projects to
-  another — the database itself refuses the query.
-- Four roles gate what a member can do: **Admin** (full control, incl. inviting/removing
-  people), **Chef de projet** / **Éditeur** (create & edit projects/tasks/documents/plans),
-  **Lecteur** (read-only — matches "Viewer" in the UI).
-- New team members join automatically the moment they sign in with an invited email —
-  no manual approval step, no separate accept-invite page to build or maintain.
+- A signed-in user can only ever read/write rows they're authorized for. Even a bug
+  in application code can't leak one company's or one client's data — the database
+  refuses the query outright.
+- Four internal roles gate what a team member can do: **Admin** (full control,
+  including inviting people and assigning technicians), **Chef de projet** /
+  **Éditeur** (create & edit), **Lecteur** (read-only).
+- A client is a fully separate account type — never a workspace member, never able
+  to see your roster, internal tasks, or unshared files. They see exactly: their own
+  project(s), files your team marked visible, and their own chat thread.
 
 ## 7. Production readiness checklist
 
-- [ ] Run the 3 migrations on your **production** Supabase project (not just a dev one).
-- [ ] Set real env vars in your hosting provider (Vercel, etc.) — never commit `.env.local`.
-- [ ] Set `NEXT_PUBLIC_SITE_URL` to your real domain (used in auth email links).
+- [ ] Run all 5 migrations on your **production** Supabase project.
+- [ ] Set real env vars in your hosting provider — never commit `.env.local`.
+- [ ] Set `NEXT_PUBLIC_SITE_URL` and `NEXT_PUBLIC_DEFAULT_WORKSPACE_SLUG` for production.
 - [ ] Point Supabase's email templates at your domain.
-- [ ] Decide on Supabase's storage upload size limit (default 50MB per file on free tier;
-      the UI advertises up to 500MB — raise this in Supabase **Storage → Settings** if
-      you need larger CAD files, and confirm your plan supports it).
-- [ ] Optionally raise `workspaces.storage_limit_gb` per client beyond the default 200GB.
+- [ ] Confirm Supabase's storage upload size limit fits your CAD files (raise it in
+      **Storage → Settings** if needed).
+- [ ] Decide whether to publicize `/client/signup` directly, or keep client
+      onboarding invite-only for now (e.g. share the link only with active customers).

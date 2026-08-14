@@ -21,18 +21,11 @@ import { SignUpSchema, SignUpSchemaType } from "@/schema";
 import Icons from "../global/icons";
 import { FADE_IN_VARIANTS } from "@/constants";
 import LoadingIcon from "../ui/loading-icon";
-import { signUpAction, verifySignupOtpAction, resendSignupOtpAction } from "@/lib/actions/auth";
-import { InputOTP, InputOTPGroup, InputOTPSlot } from "../ui/input-otp";
+import { signUpAction } from "@/lib/actions/auth";
 
 const SignUpForm = () => {
     const [isPending, startTransition] = useTransition();
-    const [isVerifying, startVerifyTransition] = useTransition();
-    const [isResending, startResendTransition] = useTransition();
-    const [pendingSignup, setPendingSignup] = React.useState<{
-        email: string;
-        companyName: string;
-    } | null>(null);
-    const [otp, setOtp] = React.useState("");
+    const [submitted, setSubmitted] = React.useState(false);
 
     const form = useForm<SignUpSchemaType>({
         resolver: zodResolver(SignUpSchema),
@@ -47,40 +40,12 @@ const SignUpForm = () => {
                 return;
             }
             // If Supabase requires email confirmation, signUpAction returns {}
-            // without redirecting (no session yet) — show the 6-digit code step.
-            setPendingSignup({ email: values.email, companyName: values.companyName });
+            // without redirecting (no session yet) — show a "check your inbox" state.
+            setSubmitted(true);
         });
     };
 
-    const onVerify = () => {
-        if (!pendingSignup || otp.length !== 6) return;
-        startVerifyTransition(async () => {
-            const result = await verifySignupOtpAction({
-                email: pendingSignup.email,
-                token: otp,
-                companyName: pendingSignup.companyName,
-            });
-            if (result?.error) {
-                toast.error(result.error);
-                setOtp("");
-            }
-            // On success, verifySignupOtpAction redirects to /app itself.
-        });
-    };
-
-    const onResend = () => {
-        if (!pendingSignup) return;
-        startResendTransition(async () => {
-            const result = await resendSignupOtpAction(pendingSignup.email);
-            if (result?.error) {
-                toast.error(result.error);
-                return;
-            }
-            toast.success("Un nouveau code a été envoyé.");
-        });
-    };
-
-    if (pendingSignup) {
+    if (submitted) {
         return (
             <div className="flex flex-col text-center w-full">
                 <motion.div variants={FADE_IN_VARIANTS} animate="visible" initial="hidden">
@@ -89,42 +54,8 @@ const SignUpForm = () => {
                     </div>
                     <h1 className="text-2xl text-center mt-4">Vérifiez votre boîte mail</h1>
                     <p className="text-sm text-muted-foreground mt-2">
-                        Entrez le code à 6 chiffres envoyé à <span className="text-foreground">{pendingSignup.email}</span>{" "}
-                        pour activer votre compte.
-                    </p>
-                </motion.div>
-
-                <motion.div
-                    variants={FADE_IN_VARIANTS}
-                    animate="visible"
-                    initial="hidden"
-                    className="w-full py-8 flex flex-col items-center gap-4"
-                >
-                    <InputOTP maxLength={6} value={otp} onChange={setOtp} disabled={isVerifying}>
-                        <InputOTPGroup>
-                            <InputOTPSlot index={0} />
-                            <InputOTPSlot index={1} />
-                            <InputOTPSlot index={2} />
-                            <InputOTPSlot index={3} />
-                            <InputOTPSlot index={4} />
-                            <InputOTPSlot index={5} />
-                        </InputOTPGroup>
-                    </InputOTP>
-
-                    <Button onClick={onVerify} disabled={isVerifying || otp.length !== 6} className="w-full">
-                        {isVerifying ? <LoadingIcon size="sm" className="mr-2" /> : "Vérifier le code"}
-                    </Button>
-
-                    <p className="text-sm text-muted-foreground">
-                        Pas reçu de code ?{" "}
-                        <button
-                            type="button"
-                            onClick={onResend}
-                            disabled={isResending}
-                            className="text-primary hover:underline disabled:opacity-50"
-                        >
-                            {isResending ? "Envoi..." : "Renvoyer"}
-                        </button>
+                        Un email de confirmation a été envoyé. Cliquez sur le lien pour activer votre compte et accéder à
+                        votre espace de travail.
                     </p>
                 </motion.div>
             </div>

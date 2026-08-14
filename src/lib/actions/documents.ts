@@ -89,3 +89,13 @@ export async function getDocumentDownloadUrlAction(storagePathToSign: string): P
   if (error) return null;
   return data.signedUrl;
 }
+
+export async function toggleDocumentVisibilityAction(documentId: string, visible: boolean): Promise<ActionResult> {
+  const supabase = createClient();
+  const { error } = await supabase.from("documents").update({ visible_to_client: visible }).eq("id", documentId);
+
+  if (error) return { error: "Impossible de modifier la visibilité de ce document." };
+
+  revalidatePath("/app/documents");
+  return {};
+}

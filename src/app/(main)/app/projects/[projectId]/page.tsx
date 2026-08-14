@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeftIcon } from "lucide-react";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Progress } from "@/components/ui/progress";
@@ -14,17 +14,23 @@ import { TaskStatusSelect } from "@/components/dashboard/task-status-select";
 import { AddProjectMemberButton } from "@/components/dashboard/add-project-member-button";
 import { EmptyState } from "@/components/dashboard/empty-state";
 import { FileTypeIcon } from "@/components/dashboard/file-icon";
-import { FileIcon, FileTextIcon, ListChecksIcon, UsersIcon } from "lucide-react";
+import { PhaseTracker } from "@/components/dashboard/phase-tracker";
+import { PhaseSelect } from "@/components/dashboard/phase-select";
+import { AssignTechnicianSelect } from "@/components/dashboard/assign-technician-select";
+import { VisibilityToggle } from "@/components/dashboard/visibility-toggle";
+import { ChatPanel } from "@/components/dashboard/chat-panel";
+import { FileIcon, FileTextIcon, ListChecksIcon, MessageSquareIcon, UsersIcon } from "lucide-react";
 import { requireWorkspaceContext } from "@/lib/workspace";
-import { getAssignableMembers, getProjectById, getProjectMembers } from "@/lib/data/projects";
+import { getAssignableMembers, getAssignableTechnicians, getProjectById, getProjectMembers } from "@/lib/data/projects";
 import { getDocuments } from "@/lib/data/documents";
 import { getPlans } from "@/lib/data/plans";
 import { getTasks } from "@/lib/data/tasks";
+import { getProjectMessages } from "@/lib/data/messages";
 import { formatDate, formatFileSize, formatRelativeTime, initialsOf } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 
 export default async function ProjectDetailPage({ params }: { params: { projectId: string } }) {
-  const { workspace } = await requireWorkspaceContext();
+  const { workspace, member } = await requireWorkspaceContext();
   const project = await getProjectById(params.projectId);
 
   if (!project || project.workspace_id !== workspace.id) {
@@ -32,20 +38,41 @@ export default async function ProjectDetailPage({ params }: { params: { projectI
   }
 
   const supabase = createClient();
+  const isAdmin = member.role === "admin";
 
-  const [projectMembers, assignableMembers, { documents }, { plans }, { tasks }, { data: allMembers }] = await Promise.all([
+  const [
+    projectMembers,
+    assignableMembers,
+    { documents },
+    { plans },
+    { tasks },
+    { data: allMembers },
+    technicians,
+    messages,
+    {
+      data: { user },
+    },
+  ] = await Promise.all([
     getProjectMembers(project.id),
     getAssignableMembers(workspace.id, project.id),
     getDocuments(workspace.id, { projectId: project.id, pageSize: 20 }),
     getPlans(workspace.id, { projectId: project.id, pageSize: 20 }),
     getTasks(workspace.id, { projectId: project.id, pageSize: 20 }),
     supabase.from("workspace_members").select("id, job_title, profile:profiles(full_name)").eq("workspace_id", workspace.id),
+    getAssignableTechnicians(workspace.id),
+    getProjectMessages(project.id),
+    supabase.auth.getUser(),
   ]);
 
   const memberOptions = (allMembers ?? []).map((m: any) => ({
     id: m.id,
     label: (Array.isArray(m.profile) ? m.profile[0]?.full_name : m.profile?.full_name) ?? m.job_title ?? "Membre",
   }));
+
+  const technicianProfile = project.assigned_technician?.profile ?? null;
+  const participants: Record<string, { full_name: string | null; avatar_url: string | null }> = {};
+  if (technicianProfile) participants[technicianProfile.id] = technicianProfile;
+  if (project.owning_client) participants[project.owning_client.id] = project.owning_client;
 
   return (
     <div className="space-y-6">
@@ -72,6 +99,7 @@ export default async function ProjectDetailPage({ params }: { params: { projectI
             <TabsTrigger value="plans">Plans</TabsTrigger>
             <TabsTrigger value="tasks">Tâches</TabsTrigger>
             <TabsTrigger value="team">Équipe</TabsTrigger>
+            <TabsTrigger value="discussion">Discussion</TabsTrigger>
           </TabsList>
 
           <TabsContent value="overview" className="mt-4 space-y-4">
@@ -92,6 +120,21 @@ export default async function ProjectDetailPage({ params }: { params: { projectI
                 </div>
               </CardContent>
             </Card>
+
+            {project.owning_client && (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Suivi client</CardTitle>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                  <PhaseTracker currentPhase={project.phase} />
+                  <div className="border-t border-border pt-4">
+                    <p className="mb-2 text-sm text-muted-foreground">Faire avancer la phase</p>
+                    <PhaseSelect projectId={project.id} currentPhase={project.phase} />
+                  </div>
+                </CardContent>
+              </Card>
+            )}
           </TabsContent>
 
           <TabsContent value="documents" className="mt-4 space-y-4">
@@ -118,6 +161,9 @@ export default async function ProjectDetailPage({ params }: { params: { projectI
                         </p>
                       </div>
                       <span className="hidden text-sm text-muted-foreground sm:block">{doc.uploader?.full_name ?? "—"}</span>
+                      {project.owning_client && (
+                        <VisibilityToggle kind="document" id={doc.id} visible={doc.visible_to_client} />
+                      )}
                       <DocumentRowMenu documentId={doc.id} storagePath={doc.storage_path} />
                     </div>
                   ))}
@@ -138,6 +184,11 @@ export default async function ProjectDetailPage({ params }: { params: { projectI
                   <Card key={plan.id} className="overflow-hidden">
                     <div className="relative aspect-[4/3] bg-muted flex items-center justify-center">
                       <FileTextIcon className="h-8 w-8 text-muted-foreground" />
+                      {project.owning_client && (
+                        <div className="absolute top-2 left-2">
+                          <VisibilityToggle kind="plan" id={plan.id} visible={plan.visible_to_client} />
+                        </div>
+                      )}
                       <PlanStarButton planId={plan.id} isStarred={plan.is_starred} />
                     </div>
                     <CardContent className="p-3">
@@ -207,9 +258,63 @@ export default async function ProjectDetailPage({ params }: { params: { projectI
               </div>
             )}
           </TabsContent>
+
+          <TabsContent value="discussion" className="mt-4">
+            <Card>
+              <CardContent className="p-4">
+                {project.owning_client ? (
+                  <ChatPanel
+                    projectId={project.id}
+                    currentUserId={user?.id ?? ""}
+                    senderRole="team"
+                    initialMessages={messages}
+                    participants={participants}
+                    emptyLabel="Aucun message avec le client pour le moment."
+                  />
+                ) : (
+                  <EmptyState
+                    icon={MessageSquareIcon}
+                    title="Aucun client rattaché"
+                    description="Ce projet n'a pas été soumis via l'espace client — pas de conversation disponible."
+                  />
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
         </Tabs>
 
         <div className="space-y-4">
+          {project.owning_client && (
+            <Card>
+              <CardContent className="p-4">
+                <p className="mb-3 font-medium">Client</p>
+                <div className="flex items-center gap-2.5">
+                  <Avatar className="h-9 w-9">
+                    <AvatarImage src={project.owning_client.avatar_url ?? undefined} />
+                    <AvatarFallback>{initialsOf(project.owning_client.full_name)}</AvatarFallback>
+                  </Avatar>
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{project.owning_client.full_name ?? "Client"}</p>
+                    {project.client && <p className="truncate text-xs text-muted-foreground">{project.client}</p>}
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {isAdmin && project.owning_client && (
+            <Card>
+              <CardContent className="p-4">
+                <p className="mb-3 font-medium">Technicien assigné</p>
+                <AssignTechnicianSelect
+                  projectId={project.id}
+                  currentTechnicianId={project.assigned_technician_id}
+                  technicians={technicians.map((t) => ({ id: t.id, label: t.profile?.full_name ?? t.job_title ?? "Membre" }))}
+                />
+              </CardContent>
+            </Card>
+          )}
+
           <Card>
             <CardContent className="p-4">
               <p className="mb-3 font-medium">Informations du projet</p>

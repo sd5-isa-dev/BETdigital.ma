@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { BriefcaseIcon, ListChecksIcon, FileIcon, UsersIcon } from "lucide-react";
+import { BriefcaseIcon, ListChecksIcon, FileIcon, UsersIcon, UserIcon } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { SearchInput } from "@/components/dashboard/search-input";
 import { DataPagination } from "@/components/dashboard/pagination";
@@ -10,6 +10,7 @@ import { Progress } from "@/components/ui/progress";
 import { requireWorkspaceContext } from "@/lib/workspace";
 import { getProjects } from "@/lib/data/projects";
 import { formatDate } from "@/lib/format";
+import { phaseInfo } from "@/constants/phases";
 
 const PAGE_SIZE = 8;
 
@@ -57,6 +58,20 @@ export default async function ProjectsPage({
                     </div>
                     <ProjectStatusBadge status={project.status} />
                   </div>
+
+                  {project.is_client_submitted && project.phase !== "delivered" && (
+                    <div className="mt-3 flex items-center gap-2">
+                      <span className="rounded-md bg-primary/15 px-2 py-1 text-[11px] font-medium text-primary">
+                        Étape {phaseInfo(project.phase).step}/5 — {phaseInfo(project.phase).label}
+                      </span>
+                      {!project.assigned_technician_id && (
+                        <span className="flex items-center gap-1 rounded-md bg-orange-500/15 px-2 py-1 text-[11px] font-medium text-orange-400">
+                          <UserIcon className="h-3 w-3" />
+                          Non assigné
+                        </span>
+                      )}
+                    </div>
+                  )}
 
                   <div className="mt-4">
                     <div className="flex items-center justify-between text-xs text-muted-foreground">

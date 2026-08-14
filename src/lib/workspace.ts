@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import type { WorkspaceContext } from "@/types";
+import type { ClientContext, WorkspaceContext } from "@/types";
 
 /**
  * Resolves the signed-in user's workspace + membership row.
@@ -59,4 +59,30 @@ export async function requireWorkspaceContext(): Promise<WorkspaceContext> {
       profile: null,
     },
   };
+}
+
+/**
+ * Resolves the signed-in user for the client portal (`/client/*`). Unlike
+ * `requireWorkspaceContext`, this does NOT require — or look up — any
+ * workspace membership, since a client is never a workspace_member. It only
+ * guarantees the person is authenticated and has a profile row.
+ */
+export async function requireClientUser(): Promise<ClientContext> {
+  const supabase = createClient();
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) {
+    redirect("/client/signin");
+  }
+
+  const { data: profile, error } = await supabase.from("profiles").select("*").eq("id", user.id).single();
+
+  if (error || !profile) {
+    throw new Error("Impossible de charger votre profil.");
+  }
+
+  return { profile, email: user.email ?? "" };
 }

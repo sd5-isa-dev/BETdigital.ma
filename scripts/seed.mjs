@@ -69,6 +69,13 @@ const PEOPLE = [
 
 const PENDING_INVITE_EMAIL = "n.adia@betdigital.ma";
 
+// Client-portal demo accounts — these are NOT workspace members. They only
+// ever see the specific project(s) linked via project_clients.
+const CLIENTS = [
+  { email: "client.alomrane@example.com", fullName: "Fatima Zahra Idrissi", company: "Société Al Omrane" },
+  { email: "client.cosumar@example.com", fullName: "Réda Benjelloun", company: "Cosumar" },
+];
+
 async function findUserByEmail(email) {
   // supabase-js v2 has no getUserByEmail admin helper, so page through.
   let page = 1;
@@ -116,6 +123,14 @@ async function main() {
     console.log(`  ✓ ${person.fullName} <${person.email}>`);
   }
   const yassine = users["yassine@betdigital.ma"];
+
+  console.log("\nCreating client-portal demo accounts...");
+  const clients = {};
+  for (const c of CLIENTS) {
+    const user = await ensureUser({ email: c.email, fullName: c.fullName });
+    clients[c.email] = { ...c, id: user.id };
+    console.log(`  ✓ ${c.fullName} <${c.email}> (${c.company})`);
+  }
 
   // --- Workspace ---------------------------------------------------------
   console.log("\nCreating workspace...");
@@ -221,6 +236,45 @@ async function main() {
   if (projectError) throw projectError;
   const projectByKey = Object.fromEntries(projectDefs.map((def, i) => [def.key, projects[i]]));
   console.log(`  ✓ ${projects.length} projects created`);
+
+  // --- Client portal: link clients to "their" projects, assign a
+  // technician, advance the phase, and seed a short chat history ---------
+  console.log("\nWiring up the client portal demo...");
+
+  const alOmrane = clients["client.alomrane@example.com"];
+  const cosumar = clients["client.cosumar@example.com"];
+  const immeuble = projectByKey["immeuble"];
+  const hangar = projectByKey["hangar"];
+
+  await supabase.from("project_clients").insert([
+    { project_id: immeuble.id, client_user_id: alOmrane.id },
+    { project_id: hangar.id, client_user_id: cosumar.id },
+  ]);
+
+  await supabase
+    .from("projects")
+    .update({ assigned_technician_id: memberByEmail["yassine@betdigital.ma"].id, phase: "production" })
+    .eq("id", immeuble.id);
+
+  await supabase.from("projects").update({ phase: "quote" }).eq("id", hangar.id);
+
+  const chatMessages = [
+    { sender: alOmrane.id, role: "client", body: "Bonjour, avez-vous bien reçu notre cahier des charges et les plans du terrain ?" },
+    { sender: yassine.id, role: "team", body: "Bonjour, oui bien reçus. Nous démarrons l'étude structurelle cette semaine." },
+    { sender: alOmrane.id, role: "client", body: "Parfait, merci. Avez-vous une estimation de délai pour les plans d'exécution ?" },
+    { sender: yassine.id, role: "team", body: "Nous visons une première version sous 3 semaines, je vous tiens informé." },
+  ];
+  for (let i = 0; i < chatMessages.length; i++) {
+    const m = chatMessages[i];
+    await supabase.from("project_messages").insert({
+      project_id: immeuble.id,
+      sender_id: m.sender,
+      sender_role: m.role,
+      body: m.body,
+      created_at: hoursAgo((chatMessages.length - i) * 6),
+    });
+  }
+  console.log(`  ✓ 2 client accounts linked, 1 technician assigned, ${chatMessages.length} chat messages seeded`);
 
   // --- Project staffing ------------------------------------------------
   console.log("\nStaffing projects...");
@@ -352,7 +406,10 @@ async function main() {
 
   console.log("\n✅ Done! Sign in with any of the emails below and the shared demo password.\n");
   console.log(`   Password: ${DEMO_PASSWORD}\n`);
-  for (const p of PEOPLE) console.log(`   ${p.email.padEnd(28)} ${p.role}`);
+  console.log("   Team (sign in at /auth/signin):");
+  for (const p of PEOPLE) console.log(`     ${p.email.padEnd(28)} ${p.role}`);
+  console.log("\n   Clients (sign in at /client/signin):");
+  for (const c of CLIENTS) console.log(`     ${c.email.padEnd(28)} ${c.company}`);
   console.log("");
 }
 

@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { ActionResult } from "@/lib/actions/auth";
-import type { ProjectStatus } from "@/types";
+import type { ProjectPhase, ProjectStatus } from "@/types";
 
 export interface CreateProjectInput {
   workspaceId: string;
@@ -88,5 +88,60 @@ export async function removeProjectMemberAction(projectId: string, memberId: str
   if (error) return { error: "Impossible de retirer ce membre du projet." };
 
   revalidatePath(`/app/projects/${projectId}`);
+  return {};
+}
+
+// ---------------------------------------------------------------------------
+// Client portal
+// ---------------------------------------------------------------------------
+export interface SubmitProjectRequestInput {
+  workspaceSlug: string;
+  name: string;
+  clientCompany?: string;
+  description?: string;
+}
+
+export async function submitProjectRequestAction(input: SubmitProjectRequestInput): Promise<ActionResult> {
+  if (!input.name.trim()) return { error: "Le nom du projet est requis." };
+
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("submit_project_request", {
+    _workspace_slug: input.workspaceSlug,
+    _name: input.name,
+    _client_company: input.clientCompany ?? null,
+    _description: input.description ?? null,
+  });
+
+  if (error) {
+    return { error: error.message.includes("Unknown workspace") ? "Espace de travail introuvable." : error.message };
+  }
+
+  revalidatePath("/client/dashboard");
+  redirect(`/client/projects/${data.id}`);
+}
+
+// ---------------------------------------------------------------------------
+// Admin: technician assignment & phase tracking
+// ---------------------------------------------------------------------------
+export async function assignTechnicianAction(projectId: string, memberId: string | null): Promise<ActionResult> {
+  const supabase = createClient();
+  const { error } = await supabase.from("projects").update({ assigned_technician_id: memberId }).eq("id", projectId);
+
+  if (error) return { error: "Vous n'avez pas les droits pour assigner un technicien." };
+
+  revalidatePath(`/app/projects/${projectId}`);
+  revalidatePath("/app/projects");
+  return {};
+}
+
+export async function updateProjectPhaseAction(projectId: string, phase: ProjectPhase): Promise<ActionResult> {
+  const supabase = createClient();
+  const { error } = await supabase.from("projects").update({ phase }).eq("id", projectId);
+
+  if (error) return { error: "Vous n'avez pas les droits pour modifier la phase de ce projet." };
+
+  revalidatePath(`/app/projects/${projectId}`);
+  revalidatePath("/client/dashboard");
+  revalidatePath(`/client/projects/${projectId}`);
   return {};
 }
